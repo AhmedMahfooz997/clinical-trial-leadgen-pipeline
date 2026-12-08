@@ -1,0 +1,231 @@
+{
+  "name": "Clinical Trial LeadGen - BDR Override Capture (M9)",
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 * * * *"
+            }
+          ]
+        }
+      },
+      "id": "schedule-hourly",
+      "name": "Schedule Hourly",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        240,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "m9-test",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "id": "webhook-test-m9",
+      "name": "Webhook Test M9",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        480,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.hubapi.com/crm/v3/objects/contacts/search",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\"filterGroups\":[{\"filters\":[{\"propertyName\":\"agent_classification_override\",\"operator\":\"HAS_PROPERTY\"}]},{\"filters\":[{\"propertyName\":\"outreach_status\",\"operator\":\"EQ\",\"value\":\"rejected\"}]}],\"properties\":[\"email\",\"agent_classification_override\",\"outreach_status\",\"trial_nct_id\",\"icp_fit_score\",\"override_captured\"],\"limit\":50}",
+        "options": {}
+      },
+      "id": "hubspot-search-overrides",
+      "name": "HubSpot Search Overrides",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        720,
+        0
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "ubjVAptn1nRE5dZF",
+          "name": "HubSpot Bearer"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "jsCode": "const results=$json.results||[];\nconst fresh=results.filter(r=>(r.properties||{}).override_captured!=='true');\nreturn fresh.map(r=>{const p=r.properties||{};return {json:{\n  captured_at:new Date().toISOString(), contact_email:p.email||'', nct_id:p.trial_nct_id||'',\n  original_icp_score:p.icp_fit_score||'', outreach_status:p.outreach_status||'',\n  override_text:p.agent_classification_override||'', signal_source:'hubspot', _contact_id:r.id\n}};});"
+      },
+      "id": "build-feedback",
+      "name": "Build Feedback",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        960,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Feedback_log",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "id": "write-feedback-log",
+      "name": "Write Feedback_log",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1200,
+        0
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "Dys4CbQFE4Eegpcr",
+          "name": "Google Sheets account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const rows=$('Build Feedback').all();\nconst inputs=rows.filter(r=>r.json._contact_id).map(r=>({id:r.json._contact_id,properties:{override_captured:'true'}}));\nreturn inputs.length?[{json:{batch:{inputs}}}]:[];"
+      },
+      "id": "build-update-body",
+      "name": "Build Update Body",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1440,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.hubapi.com/crm/v3/objects/contacts/batch/update",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.batch) }}",
+        "options": {}
+      },
+      "id": "hubspot-mark-captured",
+      "name": "HubSpot Mark Captured",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1680,
+        0
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "ubjVAptn1nRE5dZF",
+          "name": "HubSpot Bearer"
+        }
+      },
+      "onError": "continueRegularOutput"
+    }
+  ],
+  "connections": {
+    "Schedule Hourly": {
+      "main": [
+        [
+          {
+            "node": "HubSpot Search Overrides",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook Test M9": {
+      "main": [
+        [
+          {
+            "node": "HubSpot Search Overrides",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HubSpot Search Overrides": {
+      "main": [
+        [
+          {
+            "node": "Build Feedback",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Feedback": {
+      "main": [
+        [
+          {
+            "node": "Write Feedback_log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Write Feedback_log": {
+      "main": [
+        [
+          {
+            "node": "Build Update Body",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Update Body": {
+      "main": [
+        [
+          {
+            "node": "HubSpot Mark Captured",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  }
+}

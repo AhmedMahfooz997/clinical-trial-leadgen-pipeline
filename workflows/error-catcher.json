@@ -1,0 +1,92 @@
+{
+  "name": "Clinical Trial LeadGen - Errors Catcher",
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "error-trigger",
+      "name": "Error Trigger",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        240,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const j=$json;\nreturn [{json:{\n  timestamp:new Date().toISOString(),\n  workflow:(j.workflow&&j.workflow.name)||'',\n  node:(j.execution&&j.execution.lastNodeExecuted)||'',\n  error:(j.execution&&j.execution.error&&j.execution.error.message)||'unknown',\n  context:String((j.execution&&j.execution.error&&j.execution.error.description)||'').slice(0,300)\n}}];"
+      },
+      "id": "build-error-row",
+      "name": "Build Error Row",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Errors",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "id": "write-errors",
+      "name": "Write Errors",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        720,
+        0
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "Dys4CbQFE4Eegpcr",
+          "name": "Google Sheets account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Error Trigger": {
+      "main": [
+        [
+          {
+            "node": "Build Error Row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Error Row": {
+      "main": [
+        [
+          {
+            "node": "Write Errors",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  }
+}

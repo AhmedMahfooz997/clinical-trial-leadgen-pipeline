@@ -1,0 +1,1569 @@
+{
+  "name": "Clinical Trial LeadGen - BUILD",
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "Z4QHwV2Tfw7dwZLm"
+  },
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "ctgov-test",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "webhook-test",
+      "name": "Webhook Test",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        -200
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "manual-trigger",
+      "name": "Manual Trigger",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 7 * * *"
+            }
+          ]
+        }
+      },
+      "id": "schedule-daily-7am",
+      "name": "Schedule Daily 7am",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "url": "https://clinicaltrials.gov/api/v2/studies",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "filter.overallStatus",
+              "value": "NOT_YET_RECRUITING,RECRUITING"
+            },
+            {
+              "name": "query.term",
+              "value": "AREA[StudyType]INTERVENTIONAL"
+            },
+            {
+              "name": "sort",
+              "value": "StudyFirstPostDate:desc"
+            },
+            {
+              "name": "fields",
+              "value": "NCTId,BriefTitle,BriefSummary,Phase,Condition,LeadSponsorName,LeadSponsorClass,OverallStatus,StudyFirstPostDate,StartDate"
+            },
+            {
+              "name": "pageSize",
+              "value": "8"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "neverError": false
+            }
+          }
+        }
+      },
+      "id": "ct-gov-fetch",
+      "name": "CT.gov Fetch",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        240,
+        -300
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "url": "https://clinicaltrials.gov/api/v2/studies",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "filter.overallStatus",
+              "value": "NOT_YET_RECRUITING,RECRUITING"
+            },
+            {
+              "name": "query.term",
+              "value": "AREA[StudyType]INTERVENTIONAL"
+            },
+            {
+              "name": "filter.advanced",
+              "value": "AREA[LeadSponsorClass]INDUSTRY"
+            },
+            {
+              "name": "sort",
+              "value": "StudyFirstPostDate:desc"
+            },
+            {
+              "name": "fields",
+              "value": "NCTId,BriefTitle,BriefSummary,Phase,Condition,LeadSponsorName,LeadSponsorClass,OverallStatus,StudyFirstPostDate,StartDate"
+            },
+            {
+              "name": "pageSize",
+              "value": "8"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "neverError": false
+            }
+          }
+        }
+      },
+      "id": "ct-gov-fetch-industry",
+      "name": "CT.gov Fetch Industry",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        240,
+        -100
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "jsCode": "const classMap={INDUSTRY:'pharma',NIH:'academic',FED:'academic',OTHER_GOV:'academic',NETWORK:'CRO',OTHER:'other',INDIV:'other',AMBIG:'other'};\nfunction withinDays(d,days){if(!d)return false;return new Date(d+'T00:00:00Z').getTime()>=Date.now()-days*864e5;}\nconst studies=$input.all().flatMap((it)=>(it.json&&it.json.studies)||[]);\nconst out=[];const seen=new Set();\nfor(const study of studies){\n  const ps=study.protocolSection||{};\n  const id=ps.identificationModule||{};\n  const st=ps.statusModule||{};\n  const sp=(ps.sponsorCollaboratorsModule&&ps.sponsorCollaboratorsModule.leadSponsor)||{};\n  const phases=(ps.designModule&&ps.designModule.phases)||[];\n  const conditions=(ps.conditionsModule&&ps.conditionsModule.conditions)||[];\n  const t={nct_id:id.nctId||null,title:id.briefTitle||null,\n    brief_summary:(ps.descriptionModule&&ps.descriptionModule.briefSummary)||null,\n    phase:phases.length?phases.join('/'):'NA',indication:conditions[0]||null,all_conditions:conditions,\n    sponsor_name:sp.name||null,sponsor_type:classMap[sp.class]||'other',overall_status:st.overallStatus||null,\n    study_first_post_date:(st.studyFirstPostDateStruct&&st.studyFirstPostDateStruct.date)||null,\n    start_date:(st.startDateStruct&&st.startDateStruct.date)||null,source:'CT.gov',status:'new'};\n  if(t.nct_id&&seen.has(t.nct_id))continue;\n  if(t.nct_id)seen.add(t.nct_id);\n  if(withinDays(t.study_first_post_date,7))out.push({json:t});\n}\nreturn out;"
+      },
+      "id": "map-trials",
+      "name": "Map Trials",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        -100
+      ]
+    },
+    {
+      "parameters": {
+        "url": "https://www.prnewswire.com/rss/health-latest-news/clinical-trials-medical-discoveries-list.rss",
+        "options": {}
+      },
+      "id": "rss-prn-clinical-trials",
+      "name": "RSS PRN Clinical Trials",
+      "type": "n8n-nodes-base.rssFeedRead",
+      "typeVersion": 1.1,
+      "position": [
+        240,
+        100
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "url": "https://www.prnewswire.com/rss/health-latest-news/health-latest-news-list.rss",
+        "options": {}
+      },
+      "id": "rss-prnewswire",
+      "name": "RSS PRNewswire",
+      "type": "n8n-nodes-base.rssFeedRead",
+      "typeVersion": 1.1,
+      "position": [
+        240,
+        300
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const KEYWORDS=/\\b(trial|phase\\s?(1|2|3|4|i{1,3}|iv)|study|enroll|recruit|NCT\\d{8}|clinical)\\b/i;\nconst cutoff=Date.now()-7*864e5;\nfunction stripHtml(s){return String(s||'').replace(/<[^>]+>/g,' ').replace(/\\s+/g,' ').trim();}\nreturn $input.all().filter((item)=>{\n  const j=item.json;const title=stripHtml(j.title);const summary=stripHtml(j.contentSnippet||j.content||j.description||'');\n  const pub=new Date(j.isoDate||j.pubDate||0).getTime();\n  return pub>=cutoff && KEYWORDS.test(title+' '+summary);\n}).slice(0,3).map((item)=>{const j=item.json;return {json:{press_title:stripHtml(j.title),press_summary:stripHtml(j.contentSnippet||j.content||j.description||''),url:j.link,pub_date:j.isoDate||j.pubDate||null}};});"
+      },
+      "id": "filter-press",
+      "name": "Filter Press",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.firecrawl.dev/v1/scrape",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ url: $json.url, formats: ['markdown'], onlyMainContent: true }) }}",
+        "options": {}
+      },
+      "id": "firecrawl-scrape",
+      "name": "Firecrawl Scrape",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        720,
+        0
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "DporWOU8B95G6pxB",
+          "name": "Firecrawl Bearer"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const src=$('Filter Press').all();\nfunction siteFrom(u){try{return new URL(u).hostname.replace(/^www\\./,'').split('.')[0];}catch(e){return 'unknown';}}\nreturn $input.all().map((item,i)=>{\n  const resp=item.json;const j=(src[i]&&src[i].json)||{};\n  const md=(resp.data&&resp.data.markdown)?resp.data.markdown:null;\n  return {json:{nct_id:null,title:j.press_title||null,brief_summary:j.press_summary||null,\n    raw_text:(md||j.press_summary||'').slice(0,8000),url:j.url||null,pub_date:j.pub_date||null,\n    start_date:j.pub_date||null,phase:'UNKNOWN',indication:null,all_conditions:[],\n    sponsor_name:null,sponsor_type:'other',source:'press/'+siteFrom(j.url||''),status:'new'}};\n});"
+      },
+      "id": "map-press",
+      "name": "Map Press",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        960,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "append",
+        "numberInputs": 2
+      },
+      "id": "merge-sources",
+      "name": "Merge Sources",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3,
+      "position": [
+        1200,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const SYSTEM=\"You are a clinical-trial signal analyst for ClientCo, a US patient-recruitment company that helps pharma/biotech sponsors and CROs fill trials, with a mission of reaching underserved/under-recruited populations (sickle cell, malaria, pediatrics, rare disease).\\nScore each trial 0-100 for fit as a recruitment-services prospect. Weight: Phase 2/3 highest (recruitment pain + budget); reward hard-to-recruit/underserved indications (rare disease, hematology/sickle cell, oncology, pediatrics, neglected infectious disease, immunology); pharma/biotech/CRO sponsors over academic. Bands: 80-100 strong, 60-79 good, 40-59 marginal, 0-39 poor.\\nis_real_trial: if source is \\\"CT.gov\\\" the signal is an ALREADY-REGISTERED interventional study, set is_real_trial=true (a low ICP fit still means is_real_trial=true). Only set false for press/news that is NOT a specific trial: financing/licensing/M&A deals, preclinical/animal work, pipeline/earnings mentions, conference recaps.\\nis_icp_match: your go/no-go verdict on whether ClientCo should pursue this sponsor at all. Set FALSE when the sponsor is not a viable customer for paid patient-recruitment services: academic/university sponsors, government/NIH/hospital sponsors, investigator-initiated studies, or any sponsor with no commercial recruitment budget, and also for clearly poor fit (icp_fit_score under 40). Set TRUE only for pharma/biotech/CRO sponsors running a trial ClientCo can realistically help fill. A non-match must NOT be contacted, so be decisive. Explain the verdict in icp_reasoning.\\nUse ONLY provided data; never invent facts. Lower confidence below 0.7 when ambiguous or inferred.\\n\\nVOICE (applies to personalized_opener and every outreach_sequence message): write like a real person who works in clinical trials emailing a busy clinical-operations lead. Plain, warm, direct, a little informal. Short sentences.\\nCRITICAL: never use an em dash or en dash anywhere. Do not type the long dash characters at all. Use a comma, a period, or the word \\\"and\\\" instead. Do not use semicolons either.\\nBan these AI/sales tells completely: \\\"I hope this finds you well\\\", \\\"I wanted to reach out\\\", \\\"I came across\\\", \\\"reach out\\\", \\\"leverage\\\", \\\"streamline\\\", \\\"unlock\\\", \\\"seamless\\\", \\\"in today's landscape\\\", \\\"curious if\\\", \\\"circle back\\\", \\\"synergy\\\", \\\"tailored solutions\\\". Do not start with \\\"I\\\".\\nEach message: one concrete reference to their specific trial (phase, indication, and the NCT id if present), one short reason ClientCo is relevant to that trial, one low-friction ask. Under 45 words. No greeting and no signature in personalized_opener. Make the four touches read like a human wrote them on four different days, not a template.\\n\\nProduce outreach_sequence: exactly 4 touches at day 0, 4, 9, 14 with channels email, email, email, linkedin. The day-0 message equals personalized_opener. Day 4 is a light check-in, day 9 gives one relevant proof point, day 14 is a short friendly sign-off. Call record_trial_assessment exactly once.\";\nconst TOOL={\"name\":\"record_trial_assessment\",\"description\":\"Record the structured assessment of one clinical-trial signal. Call exactly once.\",\"input_schema\":{\"type\":\"object\",\"properties\":{\"is_real_trial\":{\"type\":\"boolean\"},\"phase\":{\"type\":\"string\"},\"indication\":{\"type\":\"string\"},\"therapeutic_area\":{\"type\":\"string\"},\"sponsor_name\":{\"type\":\"string\"},\"sponsor_type\":{\"type\":\"string\",\"enum\":[\"pharma\",\"biotech\",\"CRO\",\"academic\",\"other\"]},\"icp_fit_score\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":100},\"is_icp_match\":{\"type\":\"boolean\",\"description\":\"Go/no-go: true only if ClientCo should pursue this sponsor (pharma/biotech/CRO with recruitment budget). False for academic/government/non-viable or poor fit. A false value means do not contact.\"},\"icp_reasoning\":{\"type\":\"string\"},\"confidence\":{\"type\":\"number\",\"minimum\":0,\"maximum\":1},\"personalized_opener\":{\"type\":\"string\"},\"outreach_sequence\":{\"type\":\"array\",\"minItems\":4,\"maxItems\":4,\"description\":\"A 4-touch outreach sequence. Each message 1-2 sentences, referencing THIS specific trial (phase + indication). Day-0 message should equal personalized_opener.\",\"items\":{\"type\":\"object\",\"properties\":{\"day\":{\"type\":\"integer\"},\"channel\":{\"type\":\"string\"},\"message\":{\"type\":\"string\"}},\"required\":[\"day\",\"channel\",\"message\"]}},\"citations\":{\"type\":\"object\",\"properties\":{\"phase\":{\"type\":\"string\"},\"indication\":{\"type\":\"string\"},\"sponsor_name\":{\"type\":\"string\"}},\"required\":[\"phase\",\"indication\",\"sponsor_name\"]}},\"required\":[\"is_real_trial\",\"phase\",\"indication\",\"therapeutic_area\",\"sponsor_name\",\"sponsor_type\",\"icp_fit_score\",\"is_icp_match\",\"icp_reasoning\",\"confidence\",\"personalized_opener\",\"outreach_sequence\",\"citations\"]}};\nreturn $input.all().map((item)=>{\n  const t=item.json;\n  const llm_input={source:t.source,nct_id:t.nct_id,title:t.title,brief_summary:t.brief_summary,\n    phase:t.phase,conditions:t.all_conditions||(t.indication?[t.indication]:[]),\n    sponsor_name:t.sponsor_name,sponsor_type_hint:t.sponsor_type,overall_status:t.overall_status,\n    raw_text:t.raw_text||null};\n  const claude_body={model:'claude-sonnet-4-6',max_tokens:1024,system:SYSTEM,tools:[TOOL],\n    tool_choice:{type:'tool',name:'record_trial_assessment'},\n    messages:[{role:'user',content:'Assess this trial signal:\\n\\n'+JSON.stringify(llm_input)}]};\n  return {json:{trial:t,claude_body}};\n});"
+      },
+      "id": "build-claude-request",
+      "name": "Build Claude Request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1440,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.anthropic.com/v1/messages",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "anthropic-version",
+              "value": "2023-06-01"
+            },
+            {
+              "name": "content-type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.claude_body) }}",
+        "options": {}
+      },
+      "id": "claude-classify",
+      "name": "Claude Classify",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1680,
+        0
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "i55RrxdEaKjWHWNP",
+          "name": "Anthropic x-api-key"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "parameters": {
+        "jsCode": "return $input.all().map((item,i)=>{\n  const resp=item.json;\n  const block=(resp.content||[]).find((c)=>c.type==='tool_use');\n  const a=block?block.input:null;\n  const trial=$('Build Claude Request').all()[i].json.trial;\n  const valid=a&&typeof a.icp_fit_score==='number'&&a.icp_fit_score>=0&&a.icp_fit_score<=100&&typeof a.confidence==='number'&&a.citations&&a.citations.sponsor_name;\n  let route,review_reason=null;\n  if(!valid){route='review';review_reason='invalid_classifier_output';}\n  else if(a.is_real_trial===false){route='dropped';review_reason='not_a_real_trial';}\n  else if(a.is_icp_match===false){route='not_target';review_reason='not_icp_target';}\n  else if(a.confidence<0.7){route='review';review_reason='low_confidence';}\n  else route='classified';\n  return {json:{...trial,\n    phase:(a&&a.phase)||trial.phase,indication:(a&&a.indication)||trial.indication,\n    therapeutic_area:(a&&a.therapeutic_area)||null,sponsor_name:(a&&a.sponsor_name)||trial.sponsor_name,\n    sponsor_type:(a&&a.sponsor_type)||trial.sponsor_type,icp_fit_score:(a&&a.icp_fit_score)??null,\n    is_icp_match:(a&&a.is_icp_match)??null,\n    icp_reasoning:(a&&a.icp_reasoning)||null,confidence:(a&&a.confidence)??0,\n    personalized_opener:(a&&a.personalized_opener)||null,citations:(a&&a.citations)||null,\n    outreach_sequence:(a&&a.outreach_sequence)||[],\n    status:route==='classified'?'classified':route,_route:route,_review_reason:review_reason,review_reason}};\n});"
+      },
+      "id": "parse-route",
+      "name": "Parse + Route",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1920,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const KNOWN={novartis:'novartis.com',pfizer:'pfizer.com',cspcouyi:'cspcpharma.com'};\nfunction normSponsor(n){if(!n)return'';return String(n).toLowerCase().replace(/\\b(inc|llc|ltd|co|corp|company|gmbh|sa|plc|pharmaceuticals?|pharma|therapeutics|biosciences?|labs?|limited)\\b/g,'').replace(/[^a-z0-9]/g,'').trim();}\n// Hunter resolves a company by its common name, not its legal name: \"Eli Lilly and Company\" finds nothing,\n// \"Eli Lilly\" finds lilly.com (checked 2026-12-07). Cut at the first comma or bracket, then drop trailing legal words.\nfunction hunterName(n){let s=String(n||'').replace(/\\s*[,(].*$/,'').trim();const LEGAL=/\\s+(and company|& company|& co\\.?|and co\\.?|company|co\\.?|inc\\.?|incorporated|llc|ltd\\.?|limited|corp\\.?|corporation|gmbh|ag|s\\.?a\\.?|srl|s\\.?r\\.?l\\.?|plc|a\\/s|n\\.?v\\.?|b\\.?v\\.?)$/i;let prev;do{prev=s;s=s.replace(LEGAL,'').trim();}while(s!==prev);return s||String(n||'');}\nreturn $input.all().map((item)=>{const t=item.json;const norm=normSponsor(t.sponsor_name);const domain=KNOWN[norm]||(norm?norm+'.com':null);return {json:{...t,sponsor_domain:domain,hunter_company:hunterName(t.sponsor_name)}};});"
+      },
+      "id": "derive-domain",
+      "name": "Derive Domain",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2400,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "https://api.hunter.io/v2/domain-search",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "company",
+              "value": "={{ $json.hunter_company || $json.sponsor_name }}"
+            },
+            {
+              "name": "limit",
+              "value": "10"
+            },
+            {
+              "name": "seniority",
+              "value": "senior,executive"
+            },
+            {
+              "name": "department",
+              "value": "health,research,operations"
+            }
+          ]
+        },
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpQueryAuth",
+        "options": {}
+      },
+      "id": "hunter-search",
+      "name": "Hunter Search",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2640,
+        0
+      ],
+      "credentials": {
+        "httpQueryAuth": {
+          "id": "NEFxJVRKbPwdc9Ez",
+          "name": "Hunter Query"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const t=$('Derive Domain').item.json;\nconst resp=$json;\nconst data=(resp&&resp.data)?resp.data:{};\nconst emails=Array.isArray(data.emails)?data.emails:[];\n// Hunter resolved the real domain from the company name; trust it over our guess.\nconst resolvedDomain=data.domain||t.sponsor_domain||null;\nconst PRIORITY=[/patient recruit/i,/clinical operation/i,/clinical trial/i,/clinical (development|research)/i,/\\bclinical\\b/i,/medical affairs/i];\nfunction seniorityRank(e){const s=(e.seniority||'').toLowerCase();const p=(e.position||'').toLowerCase();let r=0;if(s==='executive'||/\\b(chief|vp|vice president|head|director)\\b/.test(p))r=3;else if(s==='senior'||/\\b(senior|lead|manager|principal)\\b/.test(p))r=2;else if(s==='junior')r=0;else r=1;return r;}\nlet pick=null,bestTier=PRIORITY.length;\nfor(const e of emails){if(!e.value||!e.position)continue;const tier=PRIORITY.findIndex(rx=>rx.test(e.position));if(tier===-1)continue;\n  if(tier<bestTier){bestTier=tier;pick=e;}\n  else if(tier===bestTier&&pick){const a=seniorityRank(e),b=seniorityRank(pick);if(a>b||(a===b&&(e.confidence||0)>(pick.confidence||0)))pick=e;}}\nif(pick && pick.value){\n  return {json:{...t,sponsor_domain:resolvedDomain,contact_found:true,contact_first_name:pick.first_name||'',contact_last_name:pick.last_name||'',contact_title:pick.position||'Clinical Operations',contact_email:pick.value,persona:'clinical_ops',enrichment_source:'hunter',enrichment_confidence:(pick.confidence||50)/100}};\n}\n// No mock. Hunter returned no usable persona contact -> push the company only, flag for manual review.\nreturn {json:{...t,sponsor_domain:resolvedDomain,contact_found:false,contact_first_name:null,contact_last_name:null,contact_title:null,contact_email:null,persona:null,enrichment_source:'none',enrichment_confidence:0,_review_reason:'no_contact_found'}};"
+      },
+      "id": "resolve-contact",
+      "name": "Resolve Contact",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2880,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json._route }}",
+              "rightValue": "classified",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "is-classified",
+      "name": "Is Classified",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        2160,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const t=$json;\nconst phase=(t.phase||'').replace('_','/');\nconst subject='Recruitment timing for your '+phase+' '+(t.indication||'trial')+' trial';\nconst opener=t.personalized_opener||'';\nconst html='<p>'+opener+'</p><p>ClientCo helps sponsors hit enrollment timelines for hard-to-recruit indications, including the underserved populations that usually slow trials down. Worth a 15-minute call to see if there is a fit?</p><p>Best,<br/>Ahmed @ ClientCo</p><hr/><p style=\"font-size:12px;color:#888\">ClientCo, 123 Market St, Philadelphia, PA 19106, USA. You are receiving this as a clinical-operations contact at '+(t.sponsor_name||'your organization')+'. Reply STOP to unsubscribe.</p>';\nconst task_subject='Review and approve outreach: '+(t.nct_id||t.dedup_key||'')+' ('+(t.sponsor_name||'')+')';\nconst task_body='Agent ICP score '+t.icp_fit_score+' (confidence '+t.confidence+'). Opener: '+opener+' | Approve: set outreach_status=approved. Reject/correct: set agent_classification_override with the reason.';\nreturn {json:{...t, render_subject:subject, render_html:html, task_subject, task_body}};"
+      },
+      "id": "prep-hs",
+      "name": "Prep HS",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3120,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.hubapi.com/crm/v3/objects/companies/search",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ filterGroups: [{ filters: [{ propertyName: 'domain', operator: 'EQ', value: $json.sponsor_domain || 'no-domain.invalid' }] }], properties: ['domain','name'], limit: 1 }) }}",
+        "options": {}
+      },
+      "id": "hs-company-search",
+      "name": "HS Company Search",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3360,
+        0
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "ubjVAptn1nRE5dZF",
+          "name": "HubSpot Bearer"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const search=$json; const t=$('Prep HS').item.json;\nconst found=(search.results && search.results.length)?search.results[0].id:null;\nreturn {json:{...t, company_id:found, needs_company_create:!found}};"
+      },
+      "id": "company-decide",
+      "name": "Company Decide",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3600,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "cc",
+              "leftValue": "={{ $json.needs_company_create }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "if-company",
+      "name": "IF Company",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        3840,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.hubapi.com/crm/v3/objects/companies",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ properties: { name: $json.sponsor_name || 'Unknown Sponsor', domain: $json.sponsor_domain || '', trial_nct_id: $json.nct_id || '', trial_phase: $json.phase || '', trial_indication: $json.indication || '', trial_status: $json.status || '', icp_fit_score: String($json.icp_fit_score), classification_confidence: String($json.confidence), signal_source: $json.source || '' } }) }}",
+        "options": {}
+      },
+      "id": "hs-company-create",
+      "name": "HS Company Create",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        4080,
+        -100
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "ubjVAptn1nRE5dZF",
+          "name": "HubSpot Bearer"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const t=$('Company Decide').item.json;\nreturn {json:{...t, company_id:$json.id}};"
+      },
+      "id": "cap-company-created",
+      "name": "Cap Company Created",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4320,
+        -100
+      ]
+    },
+    {
+      "parameters": {
+        "method": "PATCH",
+        "url": "=https://api.hubapi.com/crm/v3/objects/companies/{{ $json.company_id }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ properties: { name: $json.sponsor_name || 'Unknown Sponsor', trial_nct_id: $json.nct_id || '', trial_phase: $json.phase || '', trial_indication: $json.indication || '', trial_status: $json.status || '', icp_fit_score: String($json.icp_fit_score), classification_confidence: String($json.confidence), signal_source: $json.source || '' } }) }}",
+        "options": {}
+      },
+      "id": "hs-company-update",
+      "name": "HS Company Update",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        4080,
+        100
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "ubjVAptn1nRE5dZF",
+          "name": "HubSpot Bearer"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "return {json:$('Company Decide').item.json};"
+      },
+      "id": "cap-company-updated",
+      "name": "Cap Company Updated",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4320,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "append",
+        "numberInputs": 2
+      },
+      "id": "company-merge",
+      "name": "Company Merge",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3,
+      "position": [
+        4560,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "cf",
+              "leftValue": "={{ $json.contact_found }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "if-contact-found",
+      "name": "IF Contact Found",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        4800,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "return $input.all().map((i)=>({json:{...i.json, hubspot_company_id:i.json.company_id||'', hubspot_contact_id:'', outreach_status:'needs_contact', status:'company_no_contact', _route:'review', _review_reason:i.json._review_reason||'no_contact_found'}}));"
+      },
+      "id": "cap-company-only",
+      "name": "Cap Company Only",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        5040,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.hubapi.com/crm/v3/objects/contacts/batch/upsert",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ inputs: [{ idProperty: 'email', id: $json.contact_email, properties: { email: $json.contact_email, firstname: $json.contact_first_name, lastname: $json.contact_last_name, jobtitle: $json.contact_title, agent_opener: $json.personalized_opener, outreach_status: 'awaiting_approval', trial_nct_id: $json.nct_id || '', trial_phase: $json.phase || '', trial_indication: $json.indication || '', icp_fit_score: String($json.icp_fit_score) } }] }) }}",
+        "options": {}
+      },
+      "id": "hs-contact-upsert",
+      "name": "HS Contact Upsert",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        5040,
+        -100
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "ubjVAptn1nRE5dZF",
+          "name": "HubSpot Bearer"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const p=$('Company Merge').item.json;\nconst id=($json.results && $json.results[0]) ? $json.results[0].id : ($json.id||null);\nreturn {json:{...p, contact_id:id}};"
+      },
+      "id": "cap-contact",
+      "name": "Cap Contact",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        5280,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "PUT",
+        "url": "=https://api.hubapi.com/crm/v4/objects/contacts/{{ $json.contact_id }}/associations/default/companies/{{ $json.company_id }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {}
+      },
+      "id": "hs-associate",
+      "name": "HS Associate",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        5520,
+        0
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "ubjVAptn1nRE5dZF",
+          "name": "HubSpot Bearer"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.hubapi.com/crm/v3/objects/notes",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ properties: { hs_timestamp: new Date().toISOString(), hs_note_body: '<b>DRAFT first-touch (awaiting BDR approval)</b><br/><b>Subject:</b> ' + $('Cap Contact').item.json.render_subject + '<br/><br/>' + $('Cap Contact').item.json.render_html }, associations: [{ to: { id: $('Cap Contact').item.json.contact_id }, types: [{ associationCategory: 'HUBSPOT_DEFINED', associationTypeId: 202 }] }] }) }}",
+        "options": {}
+      },
+      "id": "hs-note",
+      "name": "HS Note",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        5760,
+        0
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "ubjVAptn1nRE5dZF",
+          "name": "HubSpot Bearer"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.hubapi.com/crm/v3/objects/tasks",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ properties: { hs_timestamp: new Date(Date.now() + 86400000).toISOString(), hs_task_subject: $('Cap Contact').item.json.task_subject, hs_task_body: $('Cap Contact').item.json.task_body, hs_task_status: 'NOT_STARTED', hs_task_priority: ($('Cap Contact').item.json.icp_fit_score >= 80 ? 'HIGH' : 'MEDIUM'), hs_task_type: 'TODO' }, associations: [{ to: { id: $('Cap Contact').item.json.contact_id }, types: [{ associationCategory: 'HUBSPOT_DEFINED', associationTypeId: 204 }] }] }) }}",
+        "options": {}
+      },
+      "id": "hs-task",
+      "name": "HS Task",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        6000,
+        0
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "ubjVAptn1nRE5dZF",
+          "name": "HubSpot Bearer"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const c=$('Cap Contact').item.json;\nconst seq=Array.isArray(c.outreach_sequence)?c.outreach_sequence:[];\nconst now=Date.now();\nconst inputs=seq.map((touch,i)=>({\n  properties:{\n    hs_timestamp:new Date(now+((touch.day!=null?touch.day:i*5))*86400000).toISOString(),\n    hs_task_subject:'Outreach Touch '+(i+1)+' (Day '+(touch.day)+', '+(touch.channel||'email')+'): '+(c.nct_id||c.dedup_key||''),\n    hs_task_body:touch.message||'', hs_task_status:'NOT_STARTED', hs_task_priority:'LOW', hs_task_type:'TODO'\n  },\n  associations:[{to:{id:c.contact_id},types:[{associationCategory:'HUBSPOT_DEFINED',associationTypeId:204}]}]\n}));\nreturn {json:{...c, touch_count:inputs.length, batch_body:{inputs}}};"
+      },
+      "id": "build-touch-tasks",
+      "name": "Build Touch Tasks",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        6240,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.hubapi.com/crm/v3/objects/tasks/batch/create",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.batch_body) }}",
+        "options": {}
+      },
+      "id": "hs-tasks-batch",
+      "name": "HS Tasks Batch",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        6480,
+        0
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "ubjVAptn1nRE5dZF",
+          "name": "HubSpot Bearer"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const c=$('Cap Contact').item.json;\nreturn {json:{...c, hubspot_company_id:c.company_id||'', hubspot_contact_id:c.contact_id, outreach_status:'awaiting_approval', status:'pushed'}};"
+      },
+      "id": "cap-crm",
+      "name": "Cap CRM",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        6720,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "append",
+        "numberInputs": 3
+      },
+      "id": "final-merge",
+      "name": "Final Merge",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3,
+      "position": [
+        6960,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const crypto=require('crypto');\nfunction normSponsor(n){if(!n)return'';return String(n).toLowerCase().replace(/\\b(inc|llc|ltd|co|corp|company|gmbh|sa|plc|pharmaceuticals?|pharma|therapeutics|biosciences?|labs?|limited)\\b/g,'').replace(/[^a-z0-9]/g,'').trim();}\nfunction normIndication(s){if(!s)return'';return String(s).toLowerCase().replace(/[^a-z0-9]/g,'');}\nfunction month(d){if(!d)return'';return String(d).slice(0,7);}\nreturn $input.all().map((item)=>{\n  const t=item.json;\n  const sn=normSponsor(t.sponsor_name);\n  const dedup_key=t.nct_id?String(t.nct_id).toUpperCase():'h_'+crypto.createHash('sha1').update([sn,(t.phase||'').toUpperCase(),normIndication(t.indication),month(t.start_date||t.study_first_post_date)].join('|')).digest('hex').slice(0,16);\n  const fuzzy_bucket=normIndication(t.indication)+'|'+month(t.start_date||t.study_first_post_date);\n  const now=new Date().toISOString();\n  const row={\n    nct_id:t.nct_id||'', sponsor_name:t.sponsor_name||'', sponsor_domain:t.sponsor_domain||'',\n    phase:t.phase||'', indication:t.indication||'', therapeutic_area:t.therapeutic_area||'',\n    sponsor_type:t.sponsor_type||'', overall_status:t.overall_status||'',\n    icp_fit_score:t.icp_fit_score==null?'':t.icp_fit_score, confidence:t.confidence==null?'':t.confidence,\n    status:t.status||'', source:t.source||'',\n    contact_first_name:t.contact_first_name||'', contact_last_name:t.contact_last_name||'',\n    contact_title:t.contact_title||'', contact_email:t.contact_email||'', enrichment_source:t.enrichment_source||'',\n    persona:t.persona||'', outreach_status:t.outreach_status||'',\n    hubspot_company_id:t.hubspot_company_id||'', hubspot_contact_id:t.hubspot_contact_id||'',\n    personalized_opener:t.personalized_opener||'', review_reason:t._review_reason||'',\n    first_seen_at:now, last_run_at:now, dedup_key\n  };\n  return {json:row};\n});"
+      },
+      "id": "build-sheet-row",
+      "name": "Build Sheet Row",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        7200,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Trials",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "matchingColumns": [
+            "dedup_key"
+          ],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "id": "write-trials",
+      "name": "Write Trials",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        7440,
+        0
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "Dys4CbQFE4Eegpcr",
+          "name": "Google Sheets account"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "jsCode": "return $input.all().filter((i)=>['review','dropped','company_no_contact','not_target'].includes(i.json.status));"
+      },
+      "id": "filter-needs-review",
+      "name": "Filter Needs Review",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        7680,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "return $input.all().map((i)=>{const t=i.json;return {json:{\n  flagged_at:new Date().toISOString(), nct_id:t.nct_id||'', source:t.source||'', sponsor_name:t.sponsor_name||'',\n  phase:t.phase||'', indication:t.indication||'', icp_fit_score:t.icp_fit_score==null?'':t.icp_fit_score,\n  confidence:t.confidence==null?'':t.confidence, route:t.status||'', review_reason:t.review_reason||'',\n  personalized_opener:t.personalized_opener||''}};});"
+      },
+      "id": "build-review-row",
+      "name": "Build Review Row",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        7920,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Review",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "id": "write-review",
+      "name": "Write Review",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        8160,
+        0
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "Dys4CbQFE4Eegpcr",
+          "name": "Google Sheets account"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "respondWith": "allIncomingItems",
+        "options": {}
+      },
+      "id": "respond",
+      "name": "Respond",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        8400,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Webhook Test": {
+      "main": [
+        [
+          {
+            "node": "CT.gov Fetch",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "CT.gov Fetch Industry",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "RSS PRN Clinical Trials",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "RSS PRNewswire",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Manual Trigger": {
+      "main": [
+        [
+          {
+            "node": "CT.gov Fetch",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "CT.gov Fetch Industry",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "RSS PRN Clinical Trials",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "RSS PRNewswire",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Schedule Daily 7am": {
+      "main": [
+        [
+          {
+            "node": "CT.gov Fetch",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "CT.gov Fetch Industry",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "RSS PRN Clinical Trials",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "RSS PRNewswire",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "CT.gov Fetch": {
+      "main": [
+        [
+          {
+            "node": "Map Trials",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "CT.gov Fetch Industry": {
+      "main": [
+        [
+          {
+            "node": "Map Trials",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RSS PRN Clinical Trials": {
+      "main": [
+        [
+          {
+            "node": "Filter Press",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RSS PRNewswire": {
+      "main": [
+        [
+          {
+            "node": "Filter Press",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter Press": {
+      "main": [
+        [
+          {
+            "node": "Firecrawl Scrape",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Firecrawl Scrape": {
+      "main": [
+        [
+          {
+            "node": "Map Press",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Map Trials": {
+      "main": [
+        [
+          {
+            "node": "Merge Sources",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Map Press": {
+      "main": [
+        [
+          {
+            "node": "Merge Sources",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Merge Sources": {
+      "main": [
+        [
+          {
+            "node": "Build Claude Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Claude Request": {
+      "main": [
+        [
+          {
+            "node": "Claude Classify",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claude Classify": {
+      "main": [
+        [
+          {
+            "node": "Parse + Route",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse + Route": {
+      "main": [
+        [
+          {
+            "node": "Is Classified",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Classified": {
+      "main": [
+        [
+          {
+            "node": "Derive Domain",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Final Merge",
+            "type": "main",
+            "index": 2
+          }
+        ]
+      ]
+    },
+    "Derive Domain": {
+      "main": [
+        [
+          {
+            "node": "Hunter Search",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Hunter Search": {
+      "main": [
+        [
+          {
+            "node": "Resolve Contact",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Resolve Contact": {
+      "main": [
+        [
+          {
+            "node": "Prep HS",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prep HS": {
+      "main": [
+        [
+          {
+            "node": "HS Company Search",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HS Company Search": {
+      "main": [
+        [
+          {
+            "node": "Company Decide",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Company Decide": {
+      "main": [
+        [
+          {
+            "node": "IF Company",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF Company": {
+      "main": [
+        [
+          {
+            "node": "HS Company Create",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "HS Company Update",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HS Company Create": {
+      "main": [
+        [
+          {
+            "node": "Cap Company Created",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cap Company Created": {
+      "main": [
+        [
+          {
+            "node": "Company Merge",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HS Company Update": {
+      "main": [
+        [
+          {
+            "node": "Cap Company Updated",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cap Company Updated": {
+      "main": [
+        [
+          {
+            "node": "Company Merge",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Company Merge": {
+      "main": [
+        [
+          {
+            "node": "IF Contact Found",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF Contact Found": {
+      "main": [
+        [
+          {
+            "node": "HS Contact Upsert",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Cap Company Only",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cap Company Only": {
+      "main": [
+        [
+          {
+            "node": "Final Merge",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "HS Contact Upsert": {
+      "main": [
+        [
+          {
+            "node": "Cap Contact",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cap Contact": {
+      "main": [
+        [
+          {
+            "node": "HS Associate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HS Associate": {
+      "main": [
+        [
+          {
+            "node": "HS Note",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HS Note": {
+      "main": [
+        [
+          {
+            "node": "HS Task",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HS Task": {
+      "main": [
+        [
+          {
+            "node": "Build Touch Tasks",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Touch Tasks": {
+      "main": [
+        [
+          {
+            "node": "HS Tasks Batch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HS Tasks Batch": {
+      "main": [
+        [
+          {
+            "node": "Cap CRM",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cap CRM": {
+      "main": [
+        [
+          {
+            "node": "Final Merge",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Final Merge": {
+      "main": [
+        [
+          {
+            "node": "Build Sheet Row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Sheet Row": {
+      "main": [
+        [
+          {
+            "node": "Write Trials",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Write Trials": {
+      "main": [
+        [
+          {
+            "node": "Filter Needs Review",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter Needs Review": {
+      "main": [
+        [
+          {
+            "node": "Build Review Row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Review Row": {
+      "main": [
+        [
+          {
+            "node": "Write Review",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Write Review": {
+      "main": [
+        [
+          {
+            "node": "Respond",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  }
+}
